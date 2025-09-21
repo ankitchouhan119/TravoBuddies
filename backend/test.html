@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Test</title>
+</head>
+<body>
+    <h1>Real-Time Messaging Test</h1>
+    <input type="text" id="tokenInput" placeholder="Paste your JWT token here" style="width: 500px;">
+    <button onclick="connectAndJoin()">Connect</button>
+    <hr>
+    <input type="text" id="receiverId" placeholder="Receiver User ID (e.g., 2)">
+    <button onclick="fetchMessages()">Load Messages</button>
+    <hr>
+    <input type="text" id="messageInput" placeholder="Type your message" disabled>
+    <button onclick="sendMessage()" disabled>Send Message</button>
+    <ul id="messages"></ul>
+
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script>
+        let socket;
+        let userId = null;
+
+        function connectAndJoin() {
+            const token = document.getElementById('tokenInput').value;
+            if (!token) {
+                alert('Please provide a JWT token.');
+                return;
+            }
+
+            socket = io('http://localhost:3000');
+            
+            socket.on('connect', () => {
+                console.log('Connected to server via WebSocket!');
+                socket.emit('join', token);
+                
+                // Get the user ID from the decoded token (for testing purposes)
+                const payload = JSON.parse(atob(token.split('.')[1]));
+                userId = payload.userId;
+                
+                // Enable message sending and receiving
+                document.getElementById('receiverId').disabled = false;
+                document.getElementById('messageInput').disabled = false;
+                document.querySelector('button[onclick="sendMessage()"]').disabled = false;
+                document.querySelector('button[onclick="fetchMessages()"]').disabled = false;
+            });
+
+            socket.on('auth_error', (data) => {
+                console.error(data.msg);
+                alert(data.msg);
+                socket.disconnect();
+            });
+
+            socket.on('receiveMessage', (message) => {
+                console.log('New message received:', message);
+                displayMessage(message);
+            });
+
+            socket.on('disconnect', () => {
+                console.log('Disconnected from server.');
+                document.getElementById('receiverId').disabled = true;
+                document.getElementById('messageInput').disabled = true;
+                document.querySelector('button[onclick="sendMessage()"]').disabled = true;
+                document.querySelector('button[onclick="fetchMessages()"]').disabled = true;
+            });
+        }
+        
+        async function fetchMessages() {
+            const receiverId = document.getElementById('receiverId').value;
+            if (!userId || !receiverId) {
+                console.log("User ID or Receiver ID not available.");
+                return;
+            }
+
+            const token = document.getElementById('tokenInput').value;
+            const url = `http://localhost:3000/api/messages/${receiverId}`;
+
+            try {
+                const response = await fetch(url, {
+                    headers: {
+                        'x-auth-token': token,
+                    },
+                });
+                if (!response.ok) {
+                    throw new Error('Failed to fetch messages');
+                }
+                const messages = await response.json();
+                
+                // Clear old messages and display the fetched ones
+                document.getElementById('messages').innerHTML = '';
+                messages.forEach(msg => displayMessage(msg));
+
+            } catch (error) {
+                console.error("Error fetching messages:", error);
+            }
+        }
+
+        function displayMessage(message) {
+            const li = document.createElement('li');
+            li.textContent = `From ${message.sender_id}: ${message.content}`;
+            document.getElementById('messages').appendChild(li);
+        }
+
+        function sendMessage() {
+            const receiverId = document.getElementById('receiverId').value;
+            const content = document.getElementById('messageInput').value;
+
+            if (receiverId && content) {
+                const messageData = { receiverId: parseInt(receiverId), content };
+                socket.emit('sendMessage', messageData);
+                document.getElementById('messageInput').value = '';
+            } else {
+                alert('Please fill in all fields.');
+            }
+        }
+    </script>
+</body>
+</html>
